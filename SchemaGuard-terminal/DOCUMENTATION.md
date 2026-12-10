@@ -19,7 +19,7 @@
    - [7.3 Snapshot Persistence (`src/snapshot.js`)](#73-snapshot-persistence-srcsnapshotjs)
    - [7.4 Comparison & Risk Engine (`src/analysis.js`)](#74-comparison--risk-engine-srcanalysisjs)
 8. [Complete Rule-Based Risk Scoring Reference](#8-complete-rule-based-risk-scoring-reference)
-9. [Installation, Setup & Running the App](#9-installation-setup--running-the-app)
+9. [Installation, Setup & Running the App (Windows & Linux)](#9-installation-setup--running-the-app-windows--linux)
 10. [Step-by-Step Live Faculty Demo Guide](#10-step-by-step-live-faculty-demo-guide)
 11. [Error Handling & Edge Cases](#11-error-handling--edge-cases)
 12. [Automated Testing Guide (`test/schemaguard.test.js`)](#12-automated-testing-guide-testschemaguardtestjs)
@@ -436,13 +436,13 @@ Used only if definitions are plain SQL strings instead of `COLUMNS:` / `CONSTRAI
 
 ---
 
-## 9. Installation, Setup & Running the App
+## 9. Installation, Setup & Running the App (Windows & Linux)
 
 ### Prerequisites
-- **Node.js** `v18+` (tested on `v22.23.5`) and `npm`
+- **Node.js** `v18+` (tested on `v22.23.5`) and `npm` — download from https://nodejs.org or install via your package manager
 - **PostgreSQL** `v14+` running locally or remotely (with `psql` for loading demo SQL)
 
-### Step-by-Step Setup
+### Step-by-Step Setup on Linux
 ```bash
 # 1. Enter the project folder
 cd SchemaGuard-terminal
@@ -452,21 +452,49 @@ npm install
 
 # 3. Create your .env file from the template
 cp .env.example .env
-```
-Edit `.env` and replace `your_password` with your actual PostgreSQL password.
 
-### Create & Populate the Demo Database
-```bash
-# Create the inventory_demo database
+# 4. Edit .env and set TARGET_DB_PASSWORD
+nano .env
+
+# 5. Create and populate the demo database
 psql -U postgres -c "CREATE DATABASE inventory_demo;"
-
-# Load the 5 sample tables and seed data
 psql -U postgres -d inventory_demo -f database/demo_target.sql
+
+# 6. Run SchemaGuard
+npm start
 ```
 
-### Start SchemaGuard
-```bash
+### Step-by-Step Setup on Windows (Command Prompt or PowerShell)
+```bat
+:: 1. Enter the project folder
+cd SchemaGuard-terminal
+
+:: 2. Install dependencies (pg and dotenv)
+npm install
+
+:: 3. Create your .env file from the template
+::    In Command Prompt (CMD):
+copy .env.example .env
+::    Or in PowerShell:
+Copy-Item .env.example .env
+
+:: 4. Open .env in Notepad and set TARGET_DB_PASSWORD
+notepad .env
+
+:: 5. Create and populate the demo database
+psql -U postgres -c "CREATE DATABASE inventory_demo;"
+psql -U postgres -d inventory_demo -f database\demo_target.sql
+
+:: 6. Run SchemaGuard
 npm start
+```
+
+> **Windows `psql` Tip:** If Windows says `'psql' is not recognized`, either use **SQL Shell (psql)** from the Start Menu or specify the full path (adjusting `17` to your installed PostgreSQL version, e.g., `16` or `18`):
+> `"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -d inventory_demo -f database\demo_target.sql`
+
+### Running Tests (Both Windows & Linux)
+```bash
+npm test
 ```
 
 ---

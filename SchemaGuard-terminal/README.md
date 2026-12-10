@@ -64,23 +64,38 @@ SchemaGuard-terminal/
 2. **Modify Schema (Demo):** You manually alter a table in your PostgreSQL demo database, then capture `snapshot_v2.json`.
 3. **Compare & Analyze:** `analysis.js` compares `v1` and `v2`, finds `ADDED`/`REMOVED`/`MODIFIED` tables, and assigns risk levels (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`).
 
-## 7. Database Setup
+## 7. Database Setup (Windows & Linux)
 1. Ensure PostgreSQL is installed and running.
 2. Create a demo target database named `inventory_demo`:
    ```sql
    CREATE DATABASE inventory_demo;
    ```
 3. Load the sample tables into `inventory_demo`:
-   ```bash
-   psql -U postgres -d inventory_demo -f database/demo_target.sql
-   ```
+   - **Linux:**
+     ```bash
+     psql -U postgres -d inventory_demo -f database/demo_target.sql
+     ```
+   - **Windows (CMD / PowerShell):**
+     ```bat
+     psql -U postgres -d inventory_demo -f database\demo_target.sql
+     ```
+     *(If `psql` is not in your Windows PATH, use SQL Shell `psql` or `"C:\Program Files\PostgreSQL\17\bin\psql.exe"` — adjust the version folder `16`/`17`/`18` if needed.)*
 
 ## 8. Environment Configuration
-Copy `.env.example` to `.env` inside `SchemaGuard-terminal/` and set your PostgreSQL password:
+Create `.env` from `.env.example` inside `SchemaGuard-terminal/` and set your PostgreSQL password:
 
-```bash
-cp .env.example .env
-```
+- **Linux:**
+  ```bash
+  cp .env.example .env
+  ```
+- **Windows (CMD):**
+  ```bat
+  copy .env.example .env
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  Copy-Item .env.example .env
+  ```
 
 Example `.env`:
 ```env
@@ -93,13 +108,13 @@ TARGET_DB_PASSWORD=your_password
 TARGET_DB_SSL=false
 ```
 
-## 9. Installation Commands
+## 9. Installation Commands (Windows & Linux)
 ```bash
 cd SchemaGuard-terminal
 npm install
 ```
 
-## 10. Execution Command
+## 10. Execution Command (Windows & Linux)
 ```bash
 npm start
 ```

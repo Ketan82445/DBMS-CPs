@@ -1,4 +1,13 @@
-require("dotenv").config();
+const fs = require("node:fs");
+const path = require("node:path");
+const dotenv = require("dotenv");
+
+const projectEnvPath = path.join(__dirname, "..", ".env");
+if (fs.existsSync(projectEnvPath)) {
+  dotenv.config({ path: projectEnvPath });
+} else {
+  dotenv.config();
+}
 
 const readline = require("node:readline/promises");
 const { stdin, stdout } = require("node:process");
@@ -179,7 +188,7 @@ async function handleCaptureSnapshot(lineIterator) {
     console.log(`Captured   : ${formatTimestamp(saved.snapshot.captured_at)}`);
     console.log(`Tables     : ${saved.snapshot.table_count}`);
     console.log(`Columns    : ${saved.snapshot.column_count}`);
-    console.log(`File       : snapshots/${saved.fileName}`);
+    console.log(`File       : ${path.join("snapshots", saved.fileName)}`);
   } catch (error) {
     console.log(`\nFailed to save snapshot: ${error.message}`);
   }
@@ -228,14 +237,20 @@ async function main() {
   const rl = readline.createInterface({ input: stdin, output: stdout });
   const lineIterator = rl[Symbol.asyncIterator]();
   let running = true;
+  let isShuttingDown = false;
 
-  rl.on("SIGINT", async () => {
+  async function handleSigint() {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     running = false;
     console.log("\n\nInterrupted. Closing database connections...");
     await closeAllConnections();
     rl.close();
     process.exit(0);
-  });
+  }
+
+  rl.on("SIGINT", handleSigint);
+  process.on("SIGINT", handleSigint);
 
   try {
     while (running) {

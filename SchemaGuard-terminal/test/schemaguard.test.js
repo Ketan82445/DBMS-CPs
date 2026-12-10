@@ -14,7 +14,6 @@ const {
 } = require("../src/database");
 
 const {
-  DEFAULT_SNAPSHOTS_DIR,
   listSnapshots,
   saveSnapshot,
   loadSnapshotByVersion
@@ -378,39 +377,39 @@ test("analyzeRisk handles removed columns, changed column types, and never downg
 });
 
 test("interactive terminal workflow handles menu choices, invalid inputs, comparison, risk analysis, and clean exit", async () => {
-  const existingFiles = fs.existsSync(DEFAULT_SNAPSHOTS_DIR)
-    ? fs.readdirSync(DEFAULT_SNAPSHOTS_DIR)
-    : [];
+  const tempRoot = makeTempDir();
+  const tempSnapDir = path.join(tempRoot, "snapshots");
 
-  // Only create temporary snapshots for the CLI test if snapshots/ starts empty, and remove them in finally.
-  let createdTempSnapshots = false;
-  const v1File = path.join(DEFAULT_SNAPSHOTS_DIR, "snapshot_v1.json");
-  const v2File = path.join(DEFAULT_SNAPSHOTS_DIR, "snapshot_v2.json");
+  const v1Objects = buildSampleObjectsV1();
+  const productsV1 = v1Objects.find((o) => o.object_name === "products");
+  const productsV2 = {
+    ...productsV1,
+    definition: productsV1.definition.replace(
+      "CONSTRAINTS:",
+      "  sku character varying(40) NOT NULL\nCONSTRAINTS:"
+    )
+  };
+  const v2Objects = [
+    v1Objects.find((o) => o.object_name === "categories"),
+    productsV2,
+    {
+      schema_name: "public",
+      object_type: "TABLE",
+      object_name: "audit_logs",
+      definition: "TABLE public.audit_logs\nCOLUMNS:\n  log_id integer NOT NULL\nCONSTRAINTS:\n  (none)\nINDEXES:\n  (none)"
+    }
+  ];
 
-  if (existingFiles.length === 0) {
-    const v1Objects = buildSampleObjectsV1();
-    const productsV1 = v1Objects.find((o) => o.object_name === "products");
-    const productsV2 = {
-      ...productsV1,
-      definition: productsV1.definition.replace(
-        "CONSTRAINTS:",
-        "  sku character varying(40) NOT NULL\nCONSTRAINTS:"
-      )
-    };
-    const v2Objects = [
-      v1Objects.find((o) => o.object_name === "categories"),
-      productsV2,
-      {
-        schema_name: "public",
-        object_type: "TABLE",
-        object_name: "audit_logs",
-        definition: "TABLE public.audit_logs\nCOLUMNS:\n  log_id integer NOT NULL\nCONSTRAINTS:\n  (none)\nINDEXES:\n  (none)"
-      }
-    ];
-    saveSnapshot({ database_name: "inventory_demo", table_count: v1Objects.length, column_count: 5, objects: v1Objects }, "CLI Baseline");
-    saveSnapshot({ database_name: "inventory_demo", table_count: v2Objects.length, column_count: 6, objects: v2Objects }, "CLI Updated");
-    createdTempSnapshots = true;
-  }
+  saveSnapshot(
+    { database_name: "inventory_demo", table_count: v1Objects.length, column_count: 5, objects: v1Objects },
+    "CLI Baseline",
+    tempSnapDir
+  );
+  saveSnapshot(
+    { database_name: "inventory_demo", table_count: v2Objects.length, column_count: 6, objects: v2Objects },
+    "CLI Updated",
+    tempSnapDir
+  );
 
   try {
     const inputs = [
@@ -429,6 +428,7 @@ test("interactive terminal workflow handles menu choices, invalid inputs, compar
         cwd: PROJECT_ROOT,
         env: {
           ...process.env,
+          SCHEMAGUARD_SNAPSHOTS_DIR: tempSnapDir,
           TARGET_DB_HOST: "127.0.0.1",
           TARGET_DB_PORT: "59999",
           TARGET_DB_NAME: "inventory_demo",
@@ -465,9 +465,6 @@ test("interactive terminal workflow handles menu choices, invalid inputs, compar
     assert.match(result.stdoutText, /RISK SUMMARY/);
     assert.match(result.stdoutText, /exiting SchemaGuard\. Goodbye\./i);
   } finally {
-    if (createdTempSnapshots) {
-      if (fs.existsSync(v1File)) fs.unlinkSync(v1File);
-      if (fs.existsSync(v2File)) fs.unlinkSync(v2File);
-    }
+    fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

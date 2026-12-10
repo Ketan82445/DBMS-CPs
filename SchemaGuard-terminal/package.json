@@ -4,6 +4,9 @@
   "private": true,
   "description": "SchemaGuard: Terminal-based PostgreSQL schema inspection, snapshot comparison, and rule-based risk analysis system",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test"

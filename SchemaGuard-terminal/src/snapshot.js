@@ -1,7 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const DEFAULT_SNAPSHOTS_DIR = path.join(__dirname, "..", "snapshots");
+const DEFAULT_SNAPSHOTS_DIR = process.env.SCHEMAGUARD_SNAPSHOTS_DIR
+  ? path.resolve(process.env.SCHEMAGUARD_SNAPSHOTS_DIR)
+  : path.join(__dirname, "..", "snapshots");
 
 /**
  * Creates the snapshots folder if it does not already exist.
