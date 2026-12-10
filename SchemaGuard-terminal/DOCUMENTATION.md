@@ -113,35 +113,41 @@ SchemaGuard (Terminal Edition) runs as a **single Node.js terminal process** wit
 
 ## 4. Complete Project Folder & File Guide
 
+### Full Repository Layout (`DBMS/`)
 ```text
-SchemaGuard-terminal/
-├── src/
-│   ├── index.js               # Entry point, menu UI, user prompts, error boundaries
-│   ├── database.js            # PostgreSQL pool management & read-only schema queries
-│   ├── snapshot.js            # JSON snapshot creation, validation, listing, loading
-│   └── analysis.js            # Map-based schema diff & deterministic risk engine
-├── database/
-│   └── demo_target.sql        # Sample 5-table inventory database schema + seed rows
-├── snapshots/                 # Auto-created directory storing snapshot_v*.json files
-├── test/
-│   └── schemaguard.test.js    # Automated test suite using built-in node:test
-├── .env.example               # Template environment file (safe to commit)
-├── .gitignore                 # Excludes node_modules/, .env, and snapshots/*.json
-├── package.json               # Project metadata, dependencies (pg, dotenv), scripts
-├── package-lock.json          # Exact dependency lockfile
-├── README.md                  # Quick-start overview
-└── DOCUMENTATION.md           # This complete guide
+DBMS/
+├── SchemaGuard-terminal/      # Main Node.js + PostgreSQL terminal application
+│   ├── src/
+│   │   ├── index.js           # Entry point, menu UI, user prompts, error boundaries
+│   │   ├── database.js        # PostgreSQL pool management & read-only schema queries
+│   │   ├── snapshot.js        # JSON snapshot creation, validation, listing, loading
+│   │   └── analysis.js        # Map-based schema diff & deterministic risk engine
+│   ├── database/
+│   │   └── demo_target.sql    # Sample 5-table inventory database schema + seed rows
+│   ├── snapshots/             # Stores snapshot_v*.json files (.gitkeep keeps folder in Git)
+│   ├── test/
+│   │   └── schemaguard.test.js # Automated test suite using built-in node:test
+│   ├── .env.example           # Template environment file (safe to commit)
+│   ├── .gitignore             # Excludes node_modules/, .env, and snapshots/*.json
+│   ├── package.json           # Project metadata, dependencies (pg, dotenv), scripts
+│   ├── package-lock.json      # Exact dependency lockfile
+│   ├── README.md              # Quick-start overview
+│   └── DOCUMENTATION.md       # This complete guide
+├── docs/                      # IEEE paper and PPTX presentations
+├── archives/                  # Packaged .zip archives (terminal edition & original backup)
+├── .gitignore                 # Root ignore rules (.env, node_modules, temp files)
+└── README.md                  # Repository landing page
 ```
 
-| File | Size / Lines | Purpose |
+| File | Lines | Purpose |
 | :--- | :--- | :--- |
-| `src/index.js` | 293 lines | Terminal menu loop, input handling, menu handlers `1`–`7`, clean shutdown |
+| `src/index.js` | 308 lines | Terminal menu loop, input handling, menu handlers `1`–`7`, clean shutdown |
 | `src/database.js` | 412 lines | Env validation, `pg.Pool` setup, connection test, 5 metadata queries, formatting |
-| `src/snapshot.js` | 189 lines | Folder creation, sequential versioning, JSON read/write, history display |
+| `src/snapshot.js` | 191 lines | Folder creation, sequential versioning, JSON read/write, history display |
 | `src/analysis.js` | 572 lines | `Map`-based comparison, table definition parser, risk rules, summary, reports |
 | `database/demo_target.sql` | 39 lines | Creates `categories`, `products`, `customers`, `orders`, `order_items` |
-| `test/schemaguard.test.js` | 473 lines | 7 automated unit + CLI integration tests |
-| `package.json` | 15 lines | Only 2 runtime packages: `dotenv` and `pg` |
+| `test/schemaguard.test.js` | 470 lines | 7 automated unit + CLI integration tests |
+| `package.json` | 18 lines | Only 2 runtime packages (`dotenv`, `pg`) and Node `>=18.0.0` engine requirement |
 
 ---
 
@@ -218,7 +224,7 @@ TARGET_DB_SSL=false
 
 ### 7.1 Entry Point & Terminal Menu (`src/index.js`)
 
-At startup, `require("dotenv").config()` loads `.env`. If executed directly (`require.main === module`), `main()` starts the menu loop.
+At startup, `src/index.js` looks for `.env` inside `SchemaGuard-terminal/` (`path.join(__dirname, "..", ".env")`) and falls back to `dotenv.config()` if needed. That way it loads `.env` properly on both Windows and Linux even if launched from a parent folder (`node SchemaGuard-terminal/src/index.js`). If executed directly (`require.main === module`), `main()` starts the menu loop.
 
 #### Functions in `src/index.js`
 
@@ -241,11 +247,11 @@ At startup, `require("dotenv").config()` loads `.env`. If executed directly (`re
 4. **Menu Handlers (`1`–`6`) & Exit (`7`)**
    - **`handleTestConnection()` (Option 1):** Calls `testConnection()` and prints host, port, database name, user, SSL status, server time, and PostgreSQL version. Catches errors via `formatDatabaseError()`.
    - **`handleInspectSchema()` (Option 2):** Calls `inspectSchema()` and passes results to `displaySchemaInspection()`.
-   - **`handleCaptureSnapshot(lineIterator)` (Option 3):** Calls `inspectSchema()`. If `0` user tables exist, informs the user and refuses to save an empty snapshot. Otherwise prompts for an optional snapshot name (defaults to `Snapshot vN`), calls `saveSnapshot()`, and prints the saved file details.
+   - **`handleCaptureSnapshot(lineIterator)` (Option 3):** Calls `inspectSchema()`. If `0` user tables exist, informs the user and refuses to save an empty snapshot. Otherwise prompts for an optional snapshot name (defaults to `Snapshot vN`), calls `saveSnapshot()`, and prints the saved file path using OS-native `path.join("snapshots", saved.fileName)`.
    - **`handleViewSnapshots()` (Option 4):** Calls `listSnapshots()` and `displaySnapshotHistory()`.
    - **`handleCompareSnapshots(lineIterator)` (Option 5):** Calls `selectTwoSnapshots()`, runs `compareSchemas()`, and calls `displayComparisonResults()`.
    - **`handleRiskAnalysis(lineIterator)` (Option 6):** Calls `selectTwoSnapshots()`, runs `compareSchemas()`, `analyzeRisk()`, `summarizeRisk()`, and `displayRiskAnalysis()`.
-   - **Option 7 / `SIGINT` (`Ctrl+C`):** Calls `await closeAllConnections()`, closes `rl`, and exits cleanly with exit code `0`.
+   - **Option 7 / `SIGINT` (`Ctrl+C`):** Registered on both `rl` and `process` with an `isShuttingDown` guard so pressing `Ctrl+C` on Windows or Linux calls `await closeAllConnections()`, closes `rl`, and exits cleanly with code `0`.
 
 ---
 
@@ -319,7 +325,7 @@ All user schemas are inspected while excluding system schemas (`pg_catalog` and 
 
 ### 7.3 Snapshot Persistence (`src/snapshot.js`)
 
-Snapshots are stored in `snapshots/` as plain JSON files named `snapshot_v1.json`, `snapshot_v2.json`, etc. Using `snapshot_v<N>.json` avoids filesystem issues with special characters or spaces in user-chosen snapshot names (the friendly name is stored safely inside the JSON).
+Snapshots are stored in `snapshots/` (or an override path via `SCHEMAGUARD_SNAPSHOTS_DIR` used during isolated tests) as plain JSON files named `snapshot_v1.json`, `snapshot_v2.json`, etc. Using `snapshot_v<N>.json` avoids filesystem issues with special characters or spaces in user-chosen snapshot names (the friendly name is stored safely inside the JSON). Placeholder files like `.gitkeep` are automatically ignored because `listSnapshots()` reads `.json` files only.
 
 #### Example `snapshot_v1.json` Structure
 ```json
@@ -442,27 +448,33 @@ Used only if definitions are plain SQL strings instead of `COLUMNS:` / `CONSTRAI
 - **Node.js** `v18+` (tested on `v22.23.5`) and `npm` — download from https://nodejs.org or install via your package manager
 - **PostgreSQL** `v14+` running locally or remotely (with `psql` for loading demo SQL)
 
-### Step-by-Step Setup on Linux
+### Step-by-Step Setup on Linux (Ubuntu / Debian)
 ```bash
-# 1. Enter the project folder
-cd SchemaGuard-terminal
+# 1. Install PostgreSQL server + client if not already installed
+sudo apt update
+sudo apt install -y postgresql postgresql-contrib
+sudo systemctl start postgresql
 
-# 2. Install dependencies (pg and dotenv)
+# 2. Enter the project folder and install Node dependencies
+cd SchemaGuard-terminal
 npm install
 
 # 3. Create your .env file from the template
 cp .env.example .env
 
-# 4. Edit .env and set TARGET_DB_PASSWORD
+# 4. Edit .env and set TARGET_DB_PASSWORD (e.g., 123), then save (Ctrl+O, Enter, Ctrl+X)
 nano .env
 
-# 5. Create and populate the demo database
-psql -U postgres -c "CREATE DATABASE inventory_demo;"
-psql -U postgres -d inventory_demo -f database/demo_target.sql
+# 5. Set the 'postgres' DB user password to match .env, create DB, and load demo tables
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD '123';"
+sudo -u postgres psql -c "CREATE DATABASE inventory_demo;"
+sudo -u postgres psql -d inventory_demo -f database/demo_target.sql
 
 # 6. Run SchemaGuard
 npm start
 ```
+
+> **Ubuntu `psql` Note:** Running `psql -U postgres` directly without `-h localhost` uses peer authentication and can fail unless prefixed with `sudo -u postgres` or `-h localhost` (after setting a password). SchemaGuard connects over TCP (`localhost`), so setting the password via `ALTER USER postgres WITH PASSWORD '...'` allows `npm start` to connect immediately.
 
 ### Step-by-Step Setup on Windows (Command Prompt or PowerShell)
 ```bat
@@ -576,7 +588,7 @@ npm test
 4. **`snapshot creation, listing, loading, corrupted JSON, and empty snapshot handling`**: Uses an isolated temp directory to test auto-creation of `snapshots/`, sequential versioning (`v1`, `v2`), default naming, empty inspection rejection, corrupted JSON warnings, and missing/invalid version errors.
 5. **`compareSchemas and analyzeRisk cover ADDED, REMOVED, MODIFIED and LOW/MEDIUM/HIGH/CRITICAL`**: Verifies diff detection, old/new definitions, all 4 risk levels, counts, and average score.
 6. **`analyzeRisk handles removed columns, changed column types, and never downgrades CRITICAL`**: Verifies dropped columns (`CRITICAL 90`) and `DROP/CASCADE` + `UNIQUE` (`CRITICAL 95`) never downgrade to `HIGH`.
-7. **`interactive terminal workflow handles menu choices, invalid inputs, comparison, risk analysis, and clean exit`**: Spawns `node src/index.js` as a real child process and feeds menu choices (`99`, `1`, `2`, `4`, `5` invalid, `5` valid, `6`, `7`) via `stdin`, verifying clean exit code `0`, empty `stderr`, and zero password leakage.
+7. **`interactive terminal workflow handles menu choices, invalid inputs, comparison, risk analysis, and clean exit`**: Spawns `node src/index.js` in an isolated temporary snapshots directory (`SCHEMAGUARD_SNAPSHOTS_DIR`) and feeds menu choices (`99`, `1`, `2`, `4`, `5` invalid, `5` valid, `6`, `7`) via `stdin`, verifying clean exit code `0`, empty `stderr`, and zero password leakage.
 
 ---
 

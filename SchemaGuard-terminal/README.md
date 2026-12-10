@@ -36,7 +36,7 @@ SchemaGuard-terminal/
 │   └── analysis.js    # Map-based schema comparison and rule-based risk engine
 ├── database/
 │   └── demo_target.sql # Sample inventory schema for testing and demos
-├── snapshots/         # Automatically stores captured snapshot JSON files
+├── snapshots/         # Automatically stores captured snapshot JSON files (.gitkeep keeps folder in Git)
 ├── test/
 │   └── schemaguard.test.js # Automated unit tests (node --test)
 ├── .env.example       # Sample environment configuration
@@ -71,9 +71,12 @@ SchemaGuard-terminal/
    CREATE DATABASE inventory_demo;
    ```
 3. Load the sample tables into `inventory_demo`:
-   - **Linux:**
+   - **Linux (Ubuntu / Debian):**
      ```bash
-     psql -U postgres -d inventory_demo -f database/demo_target.sql
+     # If PostgreSQL isn't installed yet: sudo apt update && sudo apt install -y postgresql postgresql-contrib
+     sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'your_password';"
+     sudo -u postgres psql -c "CREATE DATABASE inventory_demo;"
+     sudo -u postgres psql -d inventory_demo -f database/demo_target.sql
      ```
    - **Windows (CMD / PowerShell):**
      ```bat
