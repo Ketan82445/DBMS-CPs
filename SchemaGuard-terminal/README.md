@@ -2,6 +2,8 @@
 
 **Database Schema Inspection, Snapshot Comparison, and Risk Analysis System**
 
+> **Full Detailed Guide:** Read [DOCUMENTATION.md](./DOCUMENTATION.md) for a complete, beginner-friendly walkthrough of every module, SQL query, risk scoring rule, live faculty demo steps, and terminology glossary.
+
 ## 1. What is SchemaGuard?
 SchemaGuard is a lightweight terminal-based Node.js tool that inspects a live PostgreSQL database, saves versioned schema snapshots as JSON files, compares two schema versions, and evaluates migration risks using clear rule-based checks.
 
@@ -40,7 +42,8 @@ SchemaGuard-terminal/
 ├── .env.example       # Sample environment configuration
 ├── .gitignore
 ├── package.json
-└── README.md
+├── README.md
+└── DOCUMENTATION.md   # Detailed project guide, code walkthrough, and risk rule reference
 ```
 
 ## 6. How the Application Works
