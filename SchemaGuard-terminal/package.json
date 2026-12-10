@@ -1,0 +1,15 @@
+{
+  "name": "schemaguard-terminal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SchemaGuard: Terminal-based PostgreSQL schema inspection, snapshot comparison, and rule-based risk analysis system",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1"
+  }
+}
