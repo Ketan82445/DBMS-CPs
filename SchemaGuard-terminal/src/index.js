@@ -35,7 +35,9 @@ const {
   displayComparisonResults,
   displayRiskAnalysis
 } = require("./analysis");
-
+const {
+  explainRiskReport
+} = require("./ai_explainer");
 /**
  * Displays the main SchemaGuard terminal menu.
  */
@@ -220,14 +222,92 @@ async function handleCompareSnapshots(lineIterator) {
 /**
  * Option 6: Compares two snapshots and runs rule-based risk analysis.
  */
+
+/**
+ * Option 6: Performs rule-based risk analysis
+ * and optionally generates a local AI explanation.
+ */
 async function handleRiskAnalysis(lineIterator) {
+
+  // STEP 1: Select two snapshots
   const pair = await selectTwoSnapshots(lineIterator);
+
   if (!pair) return;
 
-  const changes = compareSchemas(pair.oldSnapshot.objects, pair.newSnapshot.objects);
+  // STEP 2: Existing schema comparison
+  const changes = compareSchemas(
+    pair.oldSnapshot.objects,
+    pair.newSnapshot.objects
+  );
+
+  // STEP 3: Existing deterministic risk analysis
   const analyzedChanges = analyzeRisk(changes);
+
   const summary = summarizeRisk(analyzedChanges);
-  displayRiskAnalysis(pair.oldSnapshot, pair.newSnapshot, analyzedChanges, summary);
+
+  // STEP 4: Display original risk report
+  displayRiskAnalysis(
+    pair.oldSnapshot,
+    pair.newSnapshot,
+    analyzedChanges,
+    summary
+  );
+
+  // Stop here if no changes were detected
+  if (analyzedChanges.length === 0) return;
+
+  // STEP 5: Ask whether AI explanation is required
+  const choice = await ask(
+    lineIterator,
+    "\nGenerate AI explanation using local Qwen? (y/n): "
+  );
+
+  if (choice === null) return;
+
+  if (!["y", "yes"].includes(
+    choice.trim().toLowerCase()
+  )) {
+    console.log("\nAI explanation skipped.");
+    return;
+  }
+
+  // STEP 6: Generate AI explanation
+  console.log("\n========================================");
+  console.log("       SCHEMAGUARD AI ANALYSIS");
+  console.log("========================================");
+
+  console.log("Model: " +
+    (process.env.OLLAMA_MODEL || "qwen3:4b-instruct")
+  );
+
+  console.log("Processing through local Ollama...\n");
+
+  try {
+
+    const explanation = await explainRiskReport({
+      oldSnapshot: pair.oldSnapshot,
+      newSnapshot: pair.newSnapshot,
+      analyzedChanges,
+      summary
+    });
+
+    console.log("\n========== AI EXPLANATION ==========\n");
+
+    console.log(explanation);
+
+    console.log("\n========================================");
+    console.log("       END OF AI ANALYSIS");
+    console.log("========================================");
+
+  } catch (error) {
+
+    console.log("\nAI explanation unavailable:");
+    console.log(error.message);
+
+    console.log(
+      "\nOriginal SchemaGuard risk report remains available."
+    );
+  }
 }
 
 /**

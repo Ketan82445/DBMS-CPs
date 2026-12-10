@@ -419,8 +419,8 @@ test("interactive terminal workflow handles menu choices, invalid inputs, compar
       "4", "",          // View saved snapshots -> continue
       "5", "1", "1", "", // Compare with identical versions -> rejected -> continue
       "5", "1", "2", "", // Compare v1 -> v2 -> continue
-      "6", "1", "2", "", // Risk analysis v1 -> v2 -> continue
-      "7"               // Exit
+  "6", "1", "2", "n", "", // Risk analysis, skip AI, continue
+"7"
     ].join("\n") + "\n";
 
     const result = await new Promise((resolve, reject) => {
