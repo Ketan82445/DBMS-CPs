@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.save
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+snapshots/*.json
