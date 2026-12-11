@@ -12,12 +12,18 @@ DBMS/
 │   │   ├── index.js             # Terminal menu and user interaction loop
 │   │   ├── database.js          # PostgreSQL connection & read-only metadata queries
 │   │   ├── snapshot.js          # JSON snapshot creation, history, and loading
-│   │   └── analysis.js          # Map-based schema comparison & rule-based risk engine
+│   │   ├── analysis.js          # Map-based schema comparison & rule-based risk engine
+│   │   └── ai_explainer.js      # Optional local Ollama AI risk report explainer
 │   ├── database/
-│   │   └── demo_target.sql      # Sample 5-table inventory database schema
+│   │   ├── demo_target.sql      # Baseline v1 inventory schema (7 tables)
+│   │   ├── demo_changes.sql     # Idempotent v2 schema migrations (all risk levels)
+│   │   └── demo_reset.sql       # Cleanly drops demo tables before reset
+│   ├── scripts/
+│   │   ├── demo.js                # Demo DB setup, migrate, reset, and all-operations runner
+│   │   └── live_postgres_check.js # Live PostgreSQL end-to-end integration test
 │   ├── snapshots/               # Stores captured schema snapshot JSON files locally
 │   ├── test/
-│   │   └── schemaguard.test.js  # Automated tests (npm test)
+│   │   └── schemaguard.test.js  # Automated unit tests (npm test)
 │   ├── .env.example             # Sample PostgreSQL configuration
 │   ├── package.json
 │   ├── README.md                # Quick-start guide (Windows & Linux)
@@ -51,8 +57,11 @@ Create `.env` from `.env.example` and set `TARGET_DB_PASSWORD`:
 - **Windows (CMD):** `copy .env.example .env`
 - **Windows (PowerShell):** `Copy-Item .env.example .env`
 
-Start SchemaGuard and run tests:
+Start SchemaGuard, run the PostgreSQL demo, and run tests:
 ```bash
 npm start
+npm run demo:setup
+npm run demo:all
 npm test
+npm run test:all
 ```

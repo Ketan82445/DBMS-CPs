@@ -220,10 +220,6 @@ async function handleCompareSnapshots(lineIterator) {
 }
 
 /**
- * Option 6: Compares two snapshots and runs rule-based risk analysis.
- */
-
-/**
  * Option 6: Performs rule-based risk analysis
  * and optionally generates a local AI explanation.
  */

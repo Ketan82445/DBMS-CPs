@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
@@ -464,6 +465,151 @@ test("interactive terminal workflow handles menu choices, invalid inputs, compar
     assert.match(result.stdoutText, /Risk Analysis Report: v1/);
     assert.match(result.stdoutText, /RISK SUMMARY/);
     assert.match(result.stdoutText, /exiting SchemaGuard\. Goodbye\./i);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+function loadFreshAiExplainer(baseUrl, modelName) {
+  const modulePath = require.resolve("../src/ai_explainer");
+  delete require.cache[modulePath];
+  process.env.OLLAMA_BASE_URL = baseUrl;
+  if (modelName !== undefined) {
+    process.env.OLLAMA_MODEL = modelName;
+  } else {
+    delete process.env.OLLAMA_MODEL;
+  }
+  return require("../src/ai_explainer");
+}
+
+test("explainRiskReport handles Ollama success, HTTP errors, and empty replies", async () => {
+  const originalUrl = process.env.OLLAMA_BASE_URL;
+  const originalModel = process.env.OLLAMA_MODEL;
+  let serverMode = "ok";
+
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk.toString(); });
+    req.on("end", () => {
+      assert.equal(req.method, "POST");
+      assert.equal(req.url, "/api/chat");
+
+      const payload = JSON.parse(body);
+      assert.equal(payload.model, "qwen3:4b-instruct");
+      assert.equal(payload.stream, false);
+      const userReport = JSON.parse(payload.messages[1].content);
+      assert.equal(userReport.baseline.version, 1);
+      assert.equal(userReport.target.version, 2);
+      assert.equal(userReport.changes.length, 1);
+
+      if (serverMode === "http-error") {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "server failure" }));
+        return;
+      }
+
+      if (serverMode === "empty") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: { content: "   " } }));
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ message: { content: "  1. Executive Summary\nSafe test output.  " } }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+
+  try {
+    const { explainRiskReport } = loadFreshAiExplainer(`http://127.0.0.1:${port}/`, "qwen3:4b-instruct");
+    const sampleArgs = {
+      oldSnapshot: { version: 1, name: "v1", database_name: "inventory_demo" },
+      newSnapshot: { version: 2, name: "v2", database_name: "inventory_demo" },
+      analyzedChanges: [
+        {
+          schema_name: "public",
+          object_type: "TABLE",
+          object_name: "audit_logs",
+          change_type: "ADDED",
+          risk_level: "LOW",
+          risk_score: 15,
+          risk_reasons: ["Safe table"],
+          recommended_action: "Verify naming",
+          old_definition: null,
+          new_definition: "TABLE public.audit_logs"
+        }
+      ],
+      summary: { totalChanges: 1, counts: { LOW: 1, MEDIUM: 0, HIGH: 0, CRITICAL: 0 }, averageRiskScore: 15 }
+    };
+
+    const okText = await explainRiskReport(sampleArgs);
+    assert.equal(okText, "1. Executive Summary\nSafe test output.");
+
+    serverMode = "http-error";
+    await assert.rejects(() => explainRiskReport(sampleArgs), /Ollama API returned HTTP 500/);
+
+    serverMode = "empty";
+    await assert.rejects(() => explainRiskReport(sampleArgs), /empty explanation/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    delete require.cache[require.resolve("../src/ai_explainer")];
+    if (originalUrl === undefined) delete process.env.OLLAMA_BASE_URL;
+    else process.env.OLLAMA_BASE_URL = originalUrl;
+    if (originalModel === undefined) delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL = originalModel;
+  }
+});
+
+test("interactive CLI handles AI explanation failure gracefully when Ollama is unreachable", async () => {
+  const tempRoot = makeTempDir();
+  const tempSnapDir = path.join(tempRoot, "snapshots");
+
+  const v1Objects = buildSampleObjectsV1();
+  const v2Objects = v1Objects.filter((o) => o.object_name !== "legacy_logs");
+
+  saveSnapshot(
+    { database_name: "inventory_demo", table_count: v1Objects.length, column_count: 5, objects: v1Objects },
+    "CLI Baseline",
+    tempSnapDir
+  );
+  saveSnapshot(
+    { database_name: "inventory_demo", table_count: v2Objects.length, column_count: 4, objects: v2Objects },
+    "CLI Removed Table",
+    tempSnapDir
+  );
+
+  try {
+    const inputs = ["6", "1", "2", "y", "", "7"].join("\n") + "\n";
+
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["src/index.js"], {
+        cwd: PROJECT_ROOT,
+        env: {
+          ...process.env,
+          SCHEMAGUARD_SNAPSHOTS_DIR: tempSnapDir,
+          OLLAMA_BASE_URL: "http://127.0.0.1:59998"
+        }
+      });
+
+      let stdoutText = "";
+      let stderrText = "";
+
+      child.stdout.on("data", (chunk) => { stdoutText += chunk.toString(); });
+      child.stderr.on("data", (chunk) => { stderrText += chunk.toString(); });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdoutText, stderrText }));
+
+      child.stdin.write(inputs);
+      child.stdin.end();
+    });
+
+    assert.equal(result.code, 0);
+    assert.equal(result.stderrText, "");
+    assert.match(result.stdoutText, /RISK SUMMARY/);
+    assert.match(result.stdoutText, /AI explanation unavailable:/);
+    assert.match(result.stdoutText, /Original SchemaGuard risk report remains available\./);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

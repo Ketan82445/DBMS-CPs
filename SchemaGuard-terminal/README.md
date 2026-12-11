@@ -17,8 +17,9 @@ Changing database tables directly in production can break application queries, f
 - **Snapshot History Viewer:** Displays saved snapshot versions, names, timestamps, and table counts.
 - **Schema Comparison:** Compares any two snapshots using JavaScript `Map` lookups to detect `ADDED`, `REMOVED`, and `MODIFIED` objects with old and new definitions.
 - **Rule-Based Risk Analysis:** Scores each change (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), explains the reason, suggests a recommended action, and prints summary statistics.
+- **Optional Local AI Explanation:** In Option 6 (or `npm run demo:all -- --ai`), optionally sends the already-computed risk report to a local Ollama model (`src/ai_explainer.js`) for a plain-English summary without changing deterministic scores.
 
-> Note: SchemaGuard uses deterministic rule-based checks (not AI or machine learning) and never runs `ALTER`, `DROP`, `CREATE`, `INSERT`, `UPDATE`, or `DELETE` on your target database.
+> Note: Risk scoring uses deterministic rule-based checks (not AI/ML), local AI explanation is strictly optional and read-only, and SchemaGuard never runs `ALTER`, `DROP`, `CREATE`, `INSERT`, `UPDATE`, or `DELETE` on your target database.
 
 ## 4. Technologies Used
 - **Node.js** (JavaScript runtime + built-in `readline/promises`, `fs`, `path`)
@@ -30,12 +31,18 @@ Changing database tables directly in production can break application queries, f
 ```text
 SchemaGuard-terminal/
 ├── src/
-│   ├── index.js       # Main terminal menu and user interaction loop
-│   ├── database.js    # PostgreSQL connection and read-only metadata queries
-│   ├── snapshot.js    # Save, list, and load JSON schema snapshots
-│   └── analysis.js    # Map-based schema comparison and rule-based risk engine
+│   ├── index.js        # Main terminal menu and user interaction loop
+│   ├── database.js     # PostgreSQL connection and read-only metadata queries
+│   ├── snapshot.js     # Save, list, and load JSON schema snapshots
+│   ├── analysis.js     # Map-based schema comparison and rule-based risk engine
+│   └── ai_explainer.js # Optional local Ollama AI risk report explainer
 ├── database/
-│   └── demo_target.sql # Sample inventory schema for testing and demos
+│   ├── demo_target.sql  # Baseline v1 inventory schema + seed data (7 tables)
+│   ├── demo_changes.sql # Idempotent v2 schema migrations (LOW/MEDIUM/HIGH/CRITICAL)
+│   └── demo_reset.sql   # Drops demo tables cleanly to reset back to baseline
+├── scripts/
+│   ├── demo.js               # Cross-platform demo setup, migration, reset & all-operations runner
+│   └── live_postgres_check.js # Live PostgreSQL end-to-end integration test
 ├── snapshots/         # Automatically stores captured snapshot JSON files (.gitkeep keeps folder in Git)
 ├── test/
 │   └── schemaguard.test.js # Automated unit tests (node --test)
@@ -117,14 +124,42 @@ cd SchemaGuard-terminal
 npm install
 ```
 
-## 10. Execution Command (Windows & Linux)
+## 10. Execution & Demo Commands (Windows & Linux)
 ```bash
 npm start
 ```
 
-To run the automated unit tests:
+### Demo Database & All-Operations Commands
+Make sure `.env` is configured first, then use the built-in cross-platform demo scripts:
 ```bash
+# 1. Create (if missing) and load the clean v1 baseline demo database (7 tables)
+npm run demo:setup
+
+# 2. Run every SchemaGuard operation end-to-end against PostgreSQL (v1 -> migrate -> v2 -> compare -> risk -> reset)
+npm run demo:all
+
+#    Optional: include local Ollama AI explanation during demo:all
+npm run demo:all -- --ai
+
+# 3. For step-by-step interactive testing with `npm start`:
+#    - Run `npm run demo:setup` -> in `npm start` run Options 1, 2, 3 (save v1)
+#    - Run `npm run demo:migrate` -> in `npm start` run Options 3 (save v2), 4, 5, 6, 7
+npm run demo:migrate
+
+# 4. Reset demo database back to clean v1 baseline anytime
+npm run demo:reset
+```
+
+### Automated Tests
+```bash
+# Unit & offline CLI workflow tests (no PostgreSQL required)
 npm test
+
+# Live PostgreSQL integration test (uses .env credentials with an isolated temporary DB)
+npm run test:db
+
+# Run both offline unit tests and live PostgreSQL integration test
+npm run test:all
 ```
 
 ## 11. How to Use Each Menu Option
@@ -133,7 +168,7 @@ npm test
 3. **Capture New Schema Snapshot:** Inspects the database, asks for a snapshot name, and saves `snapshots/snapshot_vN.json`.
 4. **View Saved Snapshots:** Lists all saved snapshots with version numbers, names, and capture times.
 5. **Compare Two Schema Snapshots:** Lets you select two versions and prints `ADDED`, `REMOVED`, and `MODIFIED` objects with old/new definitions.
-6. **Perform Risk Analysis:** Scores each detected change (`LOW`–`CRITICAL`), prints reasons and recommended actions, and shows total/average risk metrics.
+6. **Perform Risk Analysis:** Scores each detected change (`LOW`–`CRITICAL`), prints reasons and recommended actions, shows total/average risk metrics, and optionally asks whether to generate a local Ollama AI explanation (`y/n`).
 7. **Exit:** Closes any open database connections and exits cleanly.
 
 ## 12. Example Terminal Output

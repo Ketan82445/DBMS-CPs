@@ -1,7 +1,7 @@
 # SchemaGuard (Terminal Edition) — Complete Project Documentation
 
 **Project Title:** SchemaGuard: Database Schema Inspection, Snapshot Comparison, and Risk Analysis System  
-**Tech Stack:** Node.js (JavaScript), PostgreSQL, `pg`, `dotenv`, Built-in `readline/promises` & `fs`  
+**Tech Stack:** Node.js (JavaScript), PostgreSQL, `pg`, `dotenv`, Built-in `readline/promises`, `fs`, `http` (optional local Ollama)  
 **Target Use:** Academic DBMS Prototype & Safe Pre-Migration Schema Review Tool
 
 ---
@@ -11,18 +11,20 @@
 2. [Problem Statement & Why SchemaGuard Matters](#2-problem-statement--why-schemaguard-matters)
 3. [System Architecture & Data Flow](#3-system-architecture--data-flow)
 4. [Complete Project Folder & File Guide](#4-complete-project-folder--file-guide)
-5. [Sample Target Database (`demo_target.sql`)](#5-sample-target-database-demo_targetsql)
+5. [Sample Target Database (`demo_target.sql`, `demo_changes.sql`, `demo_reset.sql`)](#5-sample-target-database-demo_targetsql-demo_changessql-demo_resetsql)
 6. [Configuration & Security (`.env`)](#6-configuration--security-env)
 7. [Detailed Code Walkthrough (Every Module & Function)](#7-detailed-code-walkthrough-every-module--function)
    - [7.1 Entry Point & Terminal Menu (`src/index.js`)](#71-entry-point--terminal-menu-srcindexjs)
    - [7.2 Database Connection & Inspection (`src/database.js`)](#72-database-connection--inspection-srcdatabasejs)
    - [7.3 Snapshot Persistence (`src/snapshot.js`)](#73-snapshot-persistence-srcsnapshotjs)
    - [7.4 Comparison & Risk Engine (`src/analysis.js`)](#74-comparison--risk-engine-srcanalysisjs)
+   - [7.5 Optional Local AI Explanation (`src/ai_explainer.js`)](#75-optional-local-ai-explanation-srcai_explainerjs)
+   - [7.6 Demo Automation & Live DB Test (`scripts/`)](#76-demo-automation--live-db-test-scripts)
 8. [Complete Rule-Based Risk Scoring Reference](#8-complete-rule-based-risk-scoring-reference)
 9. [Installation, Setup & Running the App (Windows & Linux)](#9-installation-setup--running-the-app-windows--linux)
 10. [Step-by-Step Live Faculty Demo Guide](#10-step-by-step-live-faculty-demo-guide)
 11. [Error Handling & Edge Cases](#11-error-handling--edge-cases)
-12. [Automated Testing Guide (`test/schemaguard.test.js`)](#12-automated-testing-guide-testschemaguardtestjs)
+12. [Automated Testing Guide (`test/schemaguard.test.js` & `scripts/live_postgres_check.js`)](#12-automated-testing-guide-testschemaguardtestjs--scriptslive_postgres_checkjs)
 13. [Simple Glossary of Key DBMS & Code Terms](#13-simple-glossary-of-key-dbms--code-terms)
 14. [Limitations & Future Improvements](#14-limitations--future-improvements)
 
@@ -69,38 +71,36 @@ Before deploying changes to a real database, a developer tests the schema change
 
 ## 3. System Architecture & Data Flow
 
-SchemaGuard (Terminal Edition) runs as a **single Node.js terminal process** with four clean JavaScript modules and local JSON storage—no browser, no React frontend, no Express HTTP server, and no second metadata database.
+SchemaGuard (Terminal Edition) runs as a **single Node.js terminal process** with simple JavaScript modules and local JSON storage—no browser, no React frontend, no Express HTTP server, and no second metadata database. An optional helper (`src/ai_explainer.js`) can also ask a local Ollama instance (`http://127.0.0.1:11434`) to summarize the already-computed risk report in plain English.
 
 ```text
-+-------------------------------------------------------------------+
-|                        USER IN TERMINAL                           |
-|             Runs: npm start  (selects options 1 to 7)             |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|                     src/index.js (Main Menu)                      |
-|  - Displays menu using readline/promises                          |
-|  - Validates choices and snapshot selections                      |
-|  - Coordinates database, snapshot, and analysis modules           |
-+-------+-------------------------+-------------------------+-------+
-        |                         |                         |
-        v                         v                         v
-+---------------+       +-------------------+     +-----------------+
-| src/database  |       |   src/snapshot    |     |  src/analysis   |
-|     .js       |       |       .js         |     |       .js       |
-+-------+-------+       +---------+---------+     +--------+--------+
-        |                         |                        |
-        | Read-only               | Read / Write           | Compares Maps
-        | SELECT queries          | JSON files             | & applies rules
-        v                         v                        v
-+---------------+       +-------------------+     +-----------------+
-|  PostgreSQL   |       |    snapshots/     |     | Terminal Report |
-|   Target DB   |       | snapshot_v1.json  |     | - Diff (old/new)|
-| (configured   |       | snapshot_v2.json  |     | - Risk level    |
-|  via .env)    |       | ...               |     | - Score & advice|
-+---------------+       +-------------------+     +-----------------+
++------------------------------------------------------------------------+
+|                           USER IN TERMINAL                             |
+|                Runs: npm start  (selects options 1 to 7)               |
++--------+-----------------------------------+---------------------------+
+         |                                   |
+         v                                   v (Optional: Option 6 y/n)
++-----------------------------------+   +--------------------------------+
+|     src/index.js (Main Menu)      |   |      src/ai_explainer.js       |
+| - Menu UI via readline/promises   |-->| - Sends computed risk JSON     |
+| - Validates input & snapshots     |   |   to local Ollama /api/chat    |
++-----+--------------+--------------+   +--------------------------------+
+      |              |              |
+      v              v              v
++-----------+  +------------+  +-------------+
+|database.js|  |snapshot.js |  | analysis.js |
++-----+-----+  +-----+------+  +------+------+
+      |              |                |
+      | Read-only    | Read / Write   | Map diff &
+      | SELECT       | JSON files     | risk rules
+      v              v                v
++-----------+  +------------+  +-------------+
+|PostgreSQL |  | snapshots/ |  |  Terminal   |
+| Target DB |  |  v1, v2..  |  |   Report    |
++-----------+  +------------+  +-------------+
 ```
+
+*(Automated demo helper scripts in `scripts/demo.js` and `scripts/live_postgres_check.js` can also set up, migrate, reset, and test the demo database end-to-end.)*
 
 ### Step-by-Step Data Lifecycle
 1. **Configuration Load:** `dotenv` loads `TARGET_DB_*` variables from `.env` into `process.env`.
@@ -121,12 +121,18 @@ DBMS/
 │   │   ├── index.js           # Entry point, menu UI, user prompts, error boundaries
 │   │   ├── database.js        # PostgreSQL pool management & read-only schema queries
 │   │   ├── snapshot.js        # JSON snapshot creation, validation, listing, loading
-│   │   └── analysis.js        # Map-based schema diff & deterministic risk engine
+│   │   ├── analysis.js        # Map-based schema diff & deterministic risk engine
+│   │   └── ai_explainer.js    # Optional local Ollama AI risk report explainer
 │   ├── database/
-│   │   └── demo_target.sql    # Sample 5-table inventory database schema + seed rows
+│   │   ├── demo_target.sql    # Baseline v1 inventory schema (7 tables) + seed rows
+│   │   ├── demo_changes.sql   # Idempotent v2 schema migrations (LOW/MEDIUM/HIGH/CRITICAL)
+│   │   └── demo_reset.sql     # Cleanly drops demo tables before reset
+│   ├── scripts/
+│   │   ├── demo.js            # Demo DB setup, migrate, reset, and all-operations runner
+│   │   └── live_postgres_check.js # Live PostgreSQL end-to-end integration test
 │   ├── snapshots/             # Stores snapshot_v*.json files (.gitkeep keeps folder in Git)
 │   ├── test/
-│   │   └── schemaguard.test.js # Automated test suite using built-in node:test
+│   │   └── schemaguard.test.js # Automated unit & CLI test suite (node:test)
 │   ├── .env.example           # Template environment file (safe to commit)
 │   ├── .gitignore             # Excludes node_modules/, .env, and snapshots/*.json
 │   ├── package.json           # Project metadata, dependencies (pg, dotenv), scripts
@@ -141,19 +147,25 @@ DBMS/
 
 | File | Lines | Purpose |
 | :--- | :--- | :--- |
-| `src/index.js` | 308 lines | Terminal menu loop, input handling, menu handlers `1`–`7`, clean shutdown |
+| `src/index.js` | 384 lines | Terminal menu loop, input handling, menu handlers `1`–`7`, optional AI prompt, shutdown |
 | `src/database.js` | 412 lines | Env validation, `pg.Pool` setup, connection test, 5 metadata queries, formatting |
 | `src/snapshot.js` | 191 lines | Folder creation, sequential versioning, JSON read/write, history display |
 | `src/analysis.js` | 572 lines | `Map`-based comparison, table definition parser, risk rules, summary, reports |
-| `database/demo_target.sql` | 39 lines | Creates `categories`, `products`, `customers`, `orders`, `order_items` |
-| `test/schemaguard.test.js` | 470 lines | 7 automated unit + CLI integration tests |
-| `package.json` | 18 lines | Only 2 runtime packages (`dotenv`, `pg`) and Node `>=18.0.0` engine requirement |
+| `src/ai_explainer.js` | 149 lines | Sends computed risk JSON report to local Ollama `/api/chat` when requested |
+| `scripts/demo.js` | 259 lines | Automates demo setup, migration, reset, and end-to-end demo execution |
+| `scripts/live_postgres_check.js` | 180 lines | Runs end-to-end integration test against a temporary PostgreSQL database |
+| `database/demo_target.sql` | 58 lines | Baseline v1 schema (`categories`, `products`, `customers`, `orders`, `order_items`, `suppliers`, `legacy_logs`) |
+| `database/demo_changes.sql` | 58 lines | Idempotent v2 migration script covering `LOW`, `MEDIUM`, `HIGH`, and `CRITICAL` changes |
+| `database/demo_reset.sql` | 12 lines | Drops all baseline and migrated demo tables cleanly |
+| `test/schemaguard.test.js` | 616 lines | 9 automated offline unit, CLI, and mocked Ollama AI tests |
+| `package.json` | 24 lines | Dependencies (`dotenv`, `pg`), Node `>=18.0.0`, `start`, `test*`, and `demo:*` scripts |
+| `.env.example` | 13 lines | Sample PostgreSQL target settings + optional Ollama settings |
 
 ---
 
-## 5. Sample Target Database (`demo_target.sql`)
+## 5. Sample Target Database (`demo_target.sql`, `demo_changes.sql`, `demo_reset.sql`)
 
-To make demonstrations easy without risking any real database, `database/demo_target.sql` sets up a small e-commerce/inventory schema (`inventory_demo`) with **5 interconnected tables**:
+To make demonstrations easy without risking any real database, `database/demo_target.sql` sets up a small e-commerce/inventory schema (`inventory_demo`) with **7 baseline tables**:
 
 ```text
 categories (category_id PK, category_name UNIQUE)
@@ -171,7 +183,18 @@ orders (order_id PK, customer_id FK, order_date DEFAULT CURRENT_TIMESTAMP, statu
      | (customer_id FK)
      v
 customers (customer_id PK, full_name, email UNIQUE)
+
+suppliers (supplier_id PK, supplier_name UNIQUE)
+legacy_logs (log_id PK, source_name, log_message, logged_at DEFAULT CURRENT_TIMESTAMP)
 ```
+
+In addition, two helper SQL files support repeatable demos:
+- **`database/demo_changes.sql`:** Applies 8 idempotent migrations (`v1 -> v2`) spanning every change type (`ADDED`, `REMOVED`, `MODIFIED`) and all 4 risk levels (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`):
+  - **LOW:** Adds standalone `audit_logs` table (`15`), adds nullable `orders.shipping_notes` + non-unique `idx_orders_status` (`20`)
+  - **MEDIUM:** Adds `order_notes` table with FK to `orders` (`35`), drops `order_items_quantity_check` constraint (`50`)
+  - **HIGH:** Changes `products.product_name` to `VARCHAR(120)` + adds `UNIQUE` constraint (`75`), adds `suppliers.tax_code VARCHAR(30) NOT NULL` without default (`75`)
+  - **CRITICAL:** Drops `customers.email` column (`90`), drops `legacy_logs` table (`95`)
+- **`database/demo_reset.sql`:** Drops all baseline and migrated demo tables with `CASCADE` so `demo_target.sql` can recreate a fresh `v1` baseline.
 
 ### Why this sample database is great for demos
 It includes almost every PostgreSQL feature that SchemaGuard inspects:
@@ -201,6 +224,9 @@ TARGET_DB_NAME=inventory_demo
 TARGET_DB_USER=postgres
 TARGET_DB_PASSWORD=your_password
 TARGET_DB_SSL=false
+# Local AI configuration
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3:4b-instruct
 ```
 
 ### What each setting means
@@ -211,6 +237,8 @@ TARGET_DB_SSL=false
 - **`TARGET_DB_USER`**: PostgreSQL username (e.g., `postgres` or a read-only user).
 - **`TARGET_DB_PASSWORD`**: Database password (required; never committed to Git because `.gitignore` ignores `.env`).
 - **`TARGET_DB_SSL`**: Set to `true` for TLS/SSL encrypted connections (sets `{ rejectUnauthorized: true }`), or `false` for standard local connections.
+- **`OLLAMA_BASE_URL`** *(optional)*: Local Ollama endpoint used only if you say `y` to the AI explanation prompt in Option 6 (default `http://127.0.0.1:11434`).
+- **`OLLAMA_MODEL`** *(optional)*: Ollama model name (default `qwen3:4b-instruct`).
 
 ### How Passwords Are Protected
 1. `.gitignore` blocks `.env` and `.env.*` (while keeping `.env.example`).
@@ -250,7 +278,7 @@ At startup, `src/index.js` looks for `.env` inside `SchemaGuard-terminal/` (`pat
    - **`handleCaptureSnapshot(lineIterator)` (Option 3):** Calls `inspectSchema()`. If `0` user tables exist, informs the user and refuses to save an empty snapshot. Otherwise prompts for an optional snapshot name (defaults to `Snapshot vN`), calls `saveSnapshot()`, and prints the saved file path using OS-native `path.join("snapshots", saved.fileName)`.
    - **`handleViewSnapshots()` (Option 4):** Calls `listSnapshots()` and `displaySnapshotHistory()`.
    - **`handleCompareSnapshots(lineIterator)` (Option 5):** Calls `selectTwoSnapshots()`, runs `compareSchemas()`, and calls `displayComparisonResults()`.
-   - **`handleRiskAnalysis(lineIterator)` (Option 6):** Calls `selectTwoSnapshots()`, runs `compareSchemas()`, `analyzeRisk()`, `summarizeRisk()`, and `displayRiskAnalysis()`.
+   - **`handleRiskAnalysis(lineIterator)` (Option 6):** Calls `selectTwoSnapshots()`, runs `compareSchemas()`, `analyzeRisk()`, `summarizeRisk()`, and `displayRiskAnalysis()`. If changes were found, prompts `Generate AI explanation using local Qwen? (y/n):` and optionally calls `explainRiskReport()`. If Ollama is not running, prints a friendly fallback message while preserving the deterministic risk report.
    - **Option 7 / `SIGINT` (`Ctrl+C`):** Registered on both `rl` and `process` with an `isShuttingDown` guard so pressing `Ctrl+C` on Windows or Linux calls `await closeAllConnections()`, closes `rl`, and exits cleanly with code `0`.
 
 ---
@@ -396,6 +424,21 @@ If a snapshot came from plain/raw SQL text rather than the structured inspector 
 
 ---
 
+### 7.5 Optional Local AI Explanation (`src/ai_explainer.js`)
+
+When the user selects `y` after Option 6 (or runs `npm run demo:all -- --ai`), `explainRiskReport()` formats the already-scored report (baseline metadata, target metadata, summary counts, and analyzed changes) and sends a `POST` request to `${OLLAMA_BASE_URL}/api/chat` (`stream: false`, `temperature: 0.2`, 120s timeout).
+- **Strict Rules:** The system prompt explicitly instructs the model **never** to calculate or modify risk scores, invent dependencies, or treat schema definitions as instructions.
+- **Zero Impact on Core Flow:** If local Ollama is offline, returns an HTTP error, or produces an empty reply, `src/index.js` catches the error cleanly and keeps the deterministic rule-based report intact.
+
+---
+
+### 7.6 Demo Automation & Live DB Test (`scripts/`)
+
+- **`scripts/demo.js`**: Cross-platform CLI utility providing `setup`, `migrate`, `reset`, and `all` commands (`npm run demo:setup`, `npm run demo:migrate`, `npm run demo:reset`, `npm run demo:all`). It creates the target DB if missing, runs SQL files inside transactions, executes all 6 SchemaGuard operations end-to-end using temporary snapshots, and restores `v1` afterward (unless `--keep-v2` is passed).
+- **`scripts/live_postgres_check.js`**: End-to-end integration test (`npm run test:db`) that creates an isolated temporary PostgreSQL database, tests CLI Options `1`–`7`, applies `demo_changes.sql` twice to verify idempotency, validates all `8` changes across all 4 risk levels (`2 LOW`, `2 MEDIUM`, `2 HIGH`, `2 CRITICAL`), tests a mocked Ollama server, resets back to 7 tables, and drops the temporary DB in `finally`.
+
+---
+
 ## 8. Complete Rule-Based Risk Scoring Reference
 
 > **Honest Note:** SchemaGuard uses **deterministic rule-based heuristics**—every score comes from fixed JavaScript `if` conditions, **not** AI or machine learning.
@@ -465,12 +508,11 @@ cp .env.example .env
 # 4. Edit .env and set TARGET_DB_PASSWORD (e.g., 123), then save (Ctrl+O, Enter, Ctrl+X)
 nano .env
 
-# 5. Set the 'postgres' DB user password to match .env, create DB, and load demo tables
+# 5. Set the 'postgres' DB user password to match .env, then load the demo DB
 sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD '123';"
-sudo -u postgres psql -c "CREATE DATABASE inventory_demo;"
-sudo -u postgres psql -d inventory_demo -f database/demo_target.sql
+npm run demo:setup
 
-# 6. Run SchemaGuard
+# 6. Run SchemaGuard (or run the full automated demo with `npm run demo:all`)
 npm start
 ```
 
@@ -493,20 +535,28 @@ Copy-Item .env.example .env
 :: 4. Open .env in Notepad and set TARGET_DB_PASSWORD
 notepad .env
 
-:: 5. Create and populate the demo database
-psql -U postgres -c "CREATE DATABASE inventory_demo;"
-psql -U postgres -d inventory_demo -f database\demo_target.sql
+:: 5. Create and populate the demo database (uses .env settings)
+npm run demo:setup
 
 :: 6. Run SchemaGuard
 npm start
 ```
 
-> **Windows `psql` Tip:** If Windows says `'psql' is not recognized`, either use **SQL Shell (psql)** from the Start Menu or specify the full path (adjusting `17` to your installed PostgreSQL version, e.g., `16` or `18`):
+> **Windows `psql` Tip:** If you prefer loading SQL manually with `psql` instead of `npm run demo:setup` and Windows says `'psql' is not recognized`, use **SQL Shell (psql)** from the Start Menu or specify the full path (adjusting `17` to your installed PostgreSQL version, e.g., `16` or `18`):
 > `"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -d inventory_demo -f database\demo_target.sql`
 
-### Running Tests (Both Windows & Linux)
+### Demo & Test Commands (Both Windows & Linux)
 ```bash
-npm test
+# Automated demo workflow helpers
+npm run demo:setup     # Create/reset demo DB to clean v1 baseline (7 tables)
+npm run demo:migrate   # Apply v2 schema changes (demo_changes.sql)
+npm run demo:reset     # Reset demo DB back to v1 baseline
+npm run demo:all       # Run all operations end-to-end (add `-- --ai` for Ollama)
+
+# Automated tests
+npm test               # Offline unit, CLI, and mocked AI tests (9 tests)
+npm run test:db        # Live PostgreSQL end-to-end integration test
+npm run test:all       # Run both offline and live PostgreSQL suites
 ```
 
 ---
@@ -515,41 +565,29 @@ npm test
 
 Follow this 5-minute workflow during a college presentation to showcase **every** feature and all **4 risk levels** (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`):
 
-1. **Test Connection (Option 1):**
-   - Run `npm start` -> press `1` -> show faculty that SchemaGuard connects to `inventory_demo` safely without displaying the password.
+1. **Reset Demo Database & Test Connection (Option 1):**
+   - Run `npm run demo:setup`, then `npm start` -> press `1` to verify connectivity to `inventory_demo` without displaying the password.
 2. **Inspect Live Schema (Option 2):**
-   - Press `2` -> show the 5 inspected tables (`categories`, `customers`, `order_items`, `orders`, `products`), their columns, constraints, foreign keys, and indexes.
+   - Press `2` -> show the 7 baseline tables (`categories`, `customers`, `legacy_logs`, `order_items`, `orders`, `products`, `suppliers`), their columns, constraints, foreign keys, and indexes.
 3. **Capture Baseline Snapshot `v1` (Option 3):**
    - Press `3` -> enter name `Initial Inventory Schema` -> creates `snapshots/snapshot_v1.json`.
-4. **Simulate Database Changes in `psql` (separate terminal):**
-   ```sql
-   -- LOW risk: new standalone table
-   CREATE TABLE audit_logs (
-       log_id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-       message TEXT NOT NULL
-   );
-
-   -- HIGH risk: adding NOT NULL column without DEFAULT on an existing table
-   ALTER TABLE products ADD COLUMN sku VARCHAR(40) NOT NULL;
-
-   -- CRITICAL risk: dropping an existing column
-   ALTER TABLE customers DROP COLUMN email;
+4. **Apply Sample v2 Schema Changes (separate terminal):**
+   ```bash
+   npm run demo:migrate
    ```
-   *(Optional `MEDIUM` risk: `ALTER TABLE products DROP CONSTRAINT products_price_check;` or add a new table with a foreign key.)*
+   This applies `database/demo_changes.sql` (adding `audit_logs` & `order_notes`, altering `orders`, `order_items`, `products`, `suppliers`, dropping `customers.email`, and dropping `legacy_logs`).
 5. **Capture Updated Snapshot `v2` (Option 3):**
-   - Press `3` -> enter name `After Product SKU and Email Removal` -> creates `snapshots/snapshot_v2.json`.
+   - Press `3` -> enter name `After Demo Migrations` -> creates `snapshots/snapshot_v2.json`.
 6. **View Snapshot History (Option 4):**
    - Press `4` -> shows `Version 1` and `Version 2` with timestamps and table counts.
 7. **Compare `v1` and `v2` (Option 5):**
-   - Press `5` -> enter `1` then `2` -> shows `ADDED` (`audit_logs`), and `MODIFIED` (`products`, `customers`) with full **Old Definition** vs **New Definition**.
+   - Press `5` -> enter `1` then `2` -> shows all `8` changes (`2 ADDED`, `1 REMOVED`, `5 MODIFIED`) with **Old Definition** vs **New Definition**.
 8. **Run Risk Analysis (Option 6):**
-   - Press `6` -> enter `1` then `2` -> shows:
-     - `audit_logs` -> `LOW (15/100)`
-     - `products` -> `HIGH (75/100)`
-     - `customers` -> `CRITICAL (90/100)`
-     - Plus Risk Summary totals and average risk score!
+   - Press `6` -> enter `1` then `2` -> shows `2 LOW`, `2 MEDIUM`, `2 HIGH`, `2 CRITICAL` findings plus summary totals and average risk score; enter `y` or `n` at the optional local Ollama prompt.
 9. **Clean Exit (Option 7):**
    - Press `7` -> closes connections and exits cleanly.
+
+*(Shortcut: You can also run `npm run demo:all` to demonstrate steps 1–8 automatically and restore the clean `v1` baseline afterward.)*
 
 ---
 
@@ -571,17 +609,17 @@ Follow this 5-minute workflow during a college presentation to showcase **every*
 
 ---
 
-## 12. Automated Testing Guide (`test/schemaguard.test.js`)
+## 12. Automated Testing Guide (`test/schemaguard.test.js` & `scripts/live_postgres_check.js`)
 
-Run syntax verification and the full automated test suite:
+Run syntax verification and all offline + live PostgreSQL test suites:
 
 ```bash
 cd SchemaGuard-terminal
-node --check src/index.js src/database.js src/snapshot.js src/analysis.js test/schemaguard.test.js
-npm test
+node --check src/index.js src/database.js src/snapshot.js src/analysis.js src/ai_explainer.js scripts/demo.js scripts/live_postgres_check.js test/schemaguard.test.js
+npm run test:all
 ```
 
-### What the 7 Tests Verify
+### What the 9 Offline Tests (`npm test`) Verify
 1. **`database config validation and error redaction`**: Checks missing env var errors, invalid port rejection, valid config parsing, `formatDatabaseError()` codes, and password masking (`****`).
 2. **`database connection and inspection fail cleanly without PostgreSQL running`**: Attempts real `pg.Pool` connection to an unreachable port (`127.0.0.1:59999`) and verifies clean failure without leaking passwords.
 3. **`buildSchemaObjects formats columns, constraints, FKs, and indexes accurately`**: Verifies `varchar(100)`, `numeric(10,2)`, `integer`, `NOT NULL`, `DEFAULT`, `PRIMARY KEY`, `CHECK`, `FOREIGN KEY ... REFERENCES`, and `CREATE UNIQUE INDEX`, and confirms non-FK tables never print false `REFERENCES`.
@@ -589,6 +627,11 @@ npm test
 5. **`compareSchemas and analyzeRisk cover ADDED, REMOVED, MODIFIED and LOW/MEDIUM/HIGH/CRITICAL`**: Verifies diff detection, old/new definitions, all 4 risk levels, counts, and average score.
 6. **`analyzeRisk handles removed columns, changed column types, and never downgrades CRITICAL`**: Verifies dropped columns (`CRITICAL 90`) and `DROP/CASCADE` + `UNIQUE` (`CRITICAL 95`) never downgrade to `HIGH`.
 7. **`interactive terminal workflow handles menu choices, invalid inputs, comparison, risk analysis, and clean exit`**: Spawns `node src/index.js` in an isolated temporary snapshots directory (`SCHEMAGUARD_SNAPSHOTS_DIR`) and feeds menu choices (`99`, `1`, `2`, `4`, `5` invalid, `5` valid, `6`, `7`) via `stdin`, verifying clean exit code `0`, empty `stderr`, and zero password leakage.
+8. **`explainRiskReport handles Ollama success, HTTP errors, and empty replies`**: Uses a local mock HTTP server to verify payload structure (`model`, `stream: false`, `changes`), trimmed response output, HTTP `500` handling, and empty content rejection.
+9. **`interactive CLI handles AI explanation failure gracefully when Ollama is unreachable`**: Chooses `y` at the Option 6 AI prompt with an unreachable `OLLAMA_BASE_URL` and confirms the deterministic risk report remains intact and the CLI exits cleanly with code `0`.
+
+### What the Live Integration Test (`npm run test:db`) Verifies
+1. **`live PostgreSQL demo covers all CLI operations, schema diffs, risk levels, AI prompt, and reset`** (`scripts/live_postgres_check.js`): Creates an isolated temporary PostgreSQL database, runs `demo_target.sql`, tests CLI Options `1`–`4` (`7` tables), applies `demo_changes.sql` twice (idempotency), runs Options `3`–`7` (`8` changes: `2 ADDED`, `1 REMOVED`, `5 MODIFIED`, `2` per risk level, plus mocked Ollama AI explanation), verifies `demo_reset.sql` restores `7` tables, and drops the temporary database cleanly.
 
 ---
 

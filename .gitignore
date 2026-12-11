@@ -7,4 +7,4 @@ node_modules/
 *.swo
 .DS_Store
 Thumbs.db
-snapshots/*.json
+**/snapshots/*.json

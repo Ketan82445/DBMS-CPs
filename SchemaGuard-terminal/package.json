@@ -9,7 +9,13 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test"
+    "test": "node --test test/schemaguard.test.js",
+    "test:db": "node --test scripts/live_postgres_check.js",
+    "test:all": "npm test && npm run test:db",
+    "demo:setup": "node scripts/demo.js setup",
+    "demo:migrate": "node scripts/demo.js migrate",
+    "demo:reset": "node scripts/demo.js reset",
+    "demo:all": "node scripts/demo.js all"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
